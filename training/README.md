@@ -83,15 +83,13 @@ The web app's **Models** tab shows `weights/metrics.json`.
 ## 7. Publish the weights for the web app
 
 ```bash
-python -c "from huggingface_hub import login; login()"
-python training/upload_weights.py        # -> https://huggingface.co/<you>/malaysia-alpr-weights
+python training/pack_weights.py          # -> dist/weights-release/ (trocr_plate/ zipped)
 ```
 
-The app downloads from `Ken2124/malaysia-alpr-weights` by default; for another repo set the environment
-variable (or Streamlit secret) `WEIGHTS_REPO=<you>/malaysia-alpr-weights`.
-
-Without the command line: create the model repo on huggingface.co and upload the *contents* of `weights/`
-(files at the repo root, `trocr_plate/` as a folder).
+On GitHub: **Releases → Draft a new release**, tag `weights-v1`, drag in every file from
+`dist/weights-release/`, **Publish release**. The app downloads from
+`https://github.com/kenn040502/Automatic-Malaysia-Car-License-Plate-Detection-and-Recognition/releases/download/weights-v1/`
+(change with the `WEIGHTS_URL` environment variable). After replacing files, reboot the Streamlit app.
 
 ## Tests
 

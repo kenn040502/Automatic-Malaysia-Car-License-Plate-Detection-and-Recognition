@@ -21,3 +21,4 @@ onnxruntime
 fast-plate-ocr>=1.1
 open-image-models>=0.6
 huggingface_hub
+requests

@@ -3,8 +3,8 @@
 Run locally:   streamlit run streamlit_app/streamlit_app.py
 Hosted on:     Streamlit Community Cloud (see the Deploy section of the main README)
 
-Trained weights come from ../weights/ when present, otherwise from the Hugging Face model repo in
-WEIGHTS_REPO (Streamlit secret or environment variable; default below).
+Trained weights come from ../weights/ when present, otherwise they are downloaded from this repo's
+GitHub release "weights-v1" (alpr/weights.py, WEIGHTS_URL).
 """
 import os
 import sys
@@ -16,8 +16,6 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-# Must be set before alpr.weights is imported. Root-level Streamlit secrets are also environment variables.
-os.environ.setdefault("WEIGHTS_REPO", "Ken2124/malaysia-alpr-weights")
 os.environ.setdefault("USE_TF", "0")
 
 import cv2  # noqa: E402
@@ -111,7 +109,7 @@ def model_choice(label, registry, prefer=()):
     for n in registry:
         if not avail[registry[n][0]]:
             why = ("tesseract-ocr is not installed" if registry[n][0] == "tesseract" else
-                   f"weights not found locally or in WEIGHTS_REPO={weights.WEIGHTS_REPO!r}")
+                   f"weights not found locally or in the release {weights.WEIGHTS_URL}")
             print(f"[alpr] hidden model {n!r}: {why}")
     default = next((names.index(n) for n in prefer if n in names), 0)
     return st.selectbox(label, names, index=default,

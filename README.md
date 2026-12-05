@@ -60,7 +60,7 @@ alpr/                 core package used by the app and the training scripts
   plate_rules.py      OCR correction + Malaysian plate validation
   enhance.py          low-light enhancement + night-shot augmentation
   pipeline.py         enhance → detect → OCR → validate → draw; video iterator
-  weights.py          finds weights locally or on the Hugging Face Hub
+  weights.py          finds weights locally or downloads them from the GitHub release
 streamlit_app/        Streamlit web app (hosted on Streamlit Community Cloud)
 training/             data preparation, labelling tool, training, evaluation  → see training/README.md
 tests/                unit tests for the plate rules (run by GitHub Actions)
@@ -71,7 +71,8 @@ packages.txt          system packages for Streamlit Cloud (Tesseract, OpenCV lib
 
 not in git:
 data/                 datasets (data/raw → prepare_data.py → data/detection, data/ocr)
-weights/              trained weights, published to huggingface.co/Ken2124/malaysia-alpr-weights
+weights/              trained weights, published as the GitHub release `weights-v1`
+dist/                 files packed for the release (training/pack_weights.py)
 runs/                 training logs and YOLO training plots
 ```
 
@@ -82,19 +83,18 @@ pip install -r requirements.txt
 streamlit run streamlit_app/streamlit_app.py      # http://localhost:8501
 ```
 
-Trained weights are read from `weights/`, or downloaded from the Hugging Face model repo
-`Ken2124/malaysia-alpr-weights` (override with the `WEIGHTS_REPO` environment variable). Models whose weights
-are missing show as unavailable; the public "generic" models always work.
+Trained weights are read from `weights/`, or downloaded on first use from this repo's GitHub release
+`weights-v1` (override with the `WEIGHTS_URL` environment variable). Models whose weights are missing are
+hidden in the app; the public "generic" models always work.
 To train the models yourself see **[training/README.md](training/README.md)**.
 
 ## Deploy (Streamlit Community Cloud, free)
 
-1. Publish the weights (GitHub cannot hold the 250 MB TrOCR file):
-   `python training/upload_weights.py` after `huggingface_hub` login with a write token, or upload the
-   contents of `weights/` to a Hugging Face model repo through the website.
+1. Publish the weights as a GitHub release (git cannot hold the 250 MB TrOCR file; releases take up to 2 GB
+   per file): `python training/pack_weights.py`, then on GitHub **Releases → Draft a new release**,
+   tag `weights-v1`, drag in every file from `dist/weights-release/`, **Publish release**.
 2. On https://share.streamlit.io: **Create app** → this repo, branch `main`,
    main file `streamlit_app/streamlit_app.py`, Python 3.11 (Advanced settings).
-3. If the weights repo is not `Ken2124/malaysia-alpr-weights`, add the secret `WEIGHTS_REPO = "<user>/<repo>"`.
 
 Streamlit Cloud installs `requirements.txt` and `packages.txt` from the repo root. Measured on CPU: all models
 loaded use ~1.45 GB RAM (free tier ~2.7 GB); YOLOv8 + CRNN takes ~0.1 s per photo, YOLOv8 + TrOCR ~0.5 s.

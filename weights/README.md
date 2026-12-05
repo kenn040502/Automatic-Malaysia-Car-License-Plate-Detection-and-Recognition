@@ -1,6 +1,6 @@
 # Model weights (not in git)
 
-The training scripts write here; the app reads from here, or from the Hugging Face repo in `WEIGHTS_REPO`.
+The training scripts write here; the app reads from here, or downloads the GitHub release `weights-v1`.
 
 | File / folder | Model | Written by |
 |---|---|---|
@@ -10,4 +10,4 @@ The training scripts write here; the app reads from here, or from the Hugging Fa
 | `trocr_plate/` | TrOCR plate reader (`save_pretrained` folder) | `training/train_trocr.py` |
 | `metrics.json` | test-set results shown in the app | `training/evaluate.py` |
 
-Upload them for the hosted app with `python training/upload_weights.py`.
+Pack them for the release with `python training/pack_weights.py` (see training/README.md, step 7).

@@ -10,6 +10,7 @@ data/
 weights/*
 !weights/README.md
 runs/
+dist/
 *.pt
 *.pth
 
