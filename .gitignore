@@ -17,3 +17,6 @@ runs/
 .gradio/
 flagged/
 .ipynb_checkpoints/
+
+# Upload folder built by webapp/build_space.py
+dist/

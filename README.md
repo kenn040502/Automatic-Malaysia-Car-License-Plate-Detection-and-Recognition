@@ -19,7 +19,7 @@ rebuilt in 2026 with a clean codebase, retraining pipeline and hosted web app.
  image / video / camera frame
             │
             ▼
- ┌──────────────────────┐   dark frame?   gamma + CLAHE + denoise          (alpr/enhance.py)
+ ┌──────────────────────┐   dark frame?   CLAHE on the lightness channel   (alpr/enhance.py)
  │ Low-light enhancement │ ─────────────►
  └──────────────────────┘
             ▼
@@ -82,24 +82,33 @@ To train our own models see **[training/README.md](training/README.md)**; to hos
 
 ## Results
 
-Run `python training/evaluate.py` after training; it writes `training/results.md` (detection mAP /
-precision / recall / IoU / speed, OCR plate & character accuracy, low-light study).
+Test set: 165 photos / 198 hand-checked plates that no model saw in training
+(near-duplicates removed across splits). Full tables: [training/results.md](training/results.md).
 
-Original 2025 results (models since lost, kept for reference):
+| Detector | Plate mAP@0.5 | Precision | Recall | Mean IoU | ms/img (RTX 4060) |
+|---|---|---|---|---|---|
+| **YOLOv8s** | **0.921** | 0.802 | **0.956** | 0.772 | 15 |
+| SSD300-VGG16 | 0.838 | **0.902** | 0.588 | 0.779 | 32 |
+| Generic pretrained YOLOv9 (baseline) | 0.632 | 0.722 | 0.637 | 0.690 | 34 |
 
-| Detector | mAP@0.5 | Precision | Recall |
-|---|---|---|---|
-| YOLOv8s | 0.979 | 0.969 | 0.990 |
-| SSD (VGG-16) | 0.914 | 0.630 | 0.750 |
+| OCR | Plates read exactly | Character accuracy | CER | ms/plate |
+|---|---|---|---|---|
+| **TrOCR (ViT, fine-tuned)** | **81.3 %** | **96.2 %** | **0.038** | 97 |
+| CRNN (ResNet-18 + BiLSTM + CTC) | 48.0 % | 86.8 % | 0.132 | 8 |
+| Generic pretrained plate OCR (baseline) | 72.2 %* | 91.4 %* | 0.086 | 13 |
 
-| OCR | Character accuracy | CER |
-|---|---|---|
-| CRNN | 71.7 % | 0.502 |
-| TrOCR (ViT) | 25.8 % | 0.741 |
-| Tesseract | 19.5 % | 0.805 |
+\* optimistic: its guesses pre-filled the labelling tool, so its own mistakes were sometimes accepted.
 
-The 2025 SSD had a head-replacement bug (the 91-class COCO head was kept) and double input
-normalisation; both are fixed in the rebuild.
+**Low light** (test photos darkened with noise, YOLOv8 + TrOCR): CLAHE enhancement raises plates detected from
+92.4 % to 94.9 %; plates read exactly stay at 75.8 %. With the weaker generic OCR, enhancement raised plates read
+exactly from 63.6 % to 73.7 %. Global brightening (gamma) made both worse, so only CLAHE is used.
+
+**Compared with the 2025 project:** characters read correctly rose from 71.7 % (CRNN) / 25.8 % (TrOCR) to
+86.8 % / 96.2 %. Fixes that mattered: TrOCR targets spelled character by character and a loss computed with a
+single label shift (recent `transformers` shifts twice, teaching the model to skip characters); a pretrained
+ResNet-18 backbone for the CRNN (the from-scratch CNN never got past CTC's initial plateau on ~700 plates);
+the SSD head-replacement bug and double input normalisation. The 2025 detector scores (YOLOv8 mAP 0.979,
+SSD 0.914) came from a test set that may have overlapped training, so they are not directly comparable.
 
 ## Team (Group 2, 2025)
 

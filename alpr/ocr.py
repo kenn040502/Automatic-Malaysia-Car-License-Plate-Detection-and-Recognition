@@ -12,7 +12,6 @@ import cv2
 import numpy as np
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 from . import weights
 from .detectors import DEVICE
@@ -26,28 +25,34 @@ CRNN_SIZE = (320, 64)  # (width, height)
 class CRNN(nn.Module):
     """CNN feature extractor -> 2-layer BiLSTM -> per-column character logits, trained with CTC.
 
-    Same architecture as legacy/CRNN/main.py, so weights from the original project also load.
+    The CNN is ResNet-18 up to layer3 (ImageNet-pretrained for training), with layer3 striding only
+    vertically so 320 px of plate width become 40 time steps. The 4 feature rows are flattened into
+    each column instead of averaged, which keeps where a character sits vertically (two-line plates).
+
+    The 2025 CRNN used a 7-layer CNN trained from scratch. On the rebuilt dataset (711 training plates)
+    it stayed at 0 % plate accuracy for 120 epochs; the pretrained backbone starts reading after ~65.
     """
 
-    def __init__(self, alphabet: str = ALPHABET):
+    def __init__(self, alphabet: str = ALPHABET, pretrained: bool = False):
         super().__init__()
-        self.cnn = nn.Sequential(
-            nn.Conv2d(3, 64, 3, 1, 1), nn.BatchNorm2d(64), nn.ReLU(), nn.MaxPool2d(2, 2),
-            nn.Conv2d(64, 128, 3, 1, 1), nn.BatchNorm2d(128), nn.ReLU(), nn.MaxPool2d(2, 2),
-            nn.Conv2d(128, 256, 3, 1, 1), nn.BatchNorm2d(256), nn.ReLU(),
-            nn.Conv2d(256, 256, 3, 1, 1), nn.BatchNorm2d(256), nn.ReLU(), nn.MaxPool2d((2, 1), (2, 1)),
-            nn.Conv2d(256, 512, 3, 1, 1), nn.BatchNorm2d(512), nn.ReLU(),
-            nn.Conv2d(512, 512, 3, 1, 1), nn.BatchNorm2d(512), nn.ReLU(), nn.MaxPool2d((2, 1), (2, 1)),
-            nn.Conv2d(512, 512, 2, 1, 0), nn.BatchNorm2d(512), nn.ReLU(),
-        )
-        self.rnn = nn.LSTM(512, 256, 2, bidirectional=True, dropout=0.3)
-        self.fc = nn.Linear(512, len(alphabet) + 1)  # +1 for the CTC blank (index 0)
+        import torchvision
 
-    def forward(self, x):                                   # x: (B, 3, 64, 320)
-        x = self.cnn(x)                                     # (B, 512, h, W')
-        x = F.adaptive_avg_pool2d(x, (1, None)).squeeze(2)  # (B, 512, W')
-        x, _ = self.rnn(x.permute(2, 0, 1))                 # (W', B, 512)
-        return self.fc(x)                                   # (W', B, classes)
+        r = torchvision.models.resnet18(weights="IMAGENET1K_V1" if pretrained else None)
+        r.layer3[0].conv1.stride = (2, 1)
+        r.layer3[0].downsample[0].stride = (2, 1)
+        self.cnn = nn.Sequential(r.conv1, r.bn1, r.relu, r.maxpool, r.layer1, r.layer2, r.layer3)
+        self.proj = nn.Linear(256 * 4, 256)
+        self.rnn = nn.LSTM(256, 256, 2, bidirectional=True, dropout=0.3)
+        self.fc = nn.Linear(512, len(alphabet) + 1)  # +1 for the CTC blank (index 0)
+        self.register_buffer("mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1))
+        self.register_buffer("std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
+
+    def forward(self, x):                                   # x: (B, 3, 64, 320) RGB in [0, 1]
+        x = self.cnn((x - self.mean) / self.std)            # (B, 256, 4, 40)
+        b, c, h, w = x.shape
+        x = self.proj(x.permute(3, 0, 1, 2).reshape(w, b, c * h))  # (40, B, 256)
+        x, _ = self.rnn(x)                                  # (40, B, 512)
+        return self.fc(x)                                   # (40, B, classes)
 
 
 def crnn_preprocess(crop_rgb: np.ndarray) -> torch.Tensor:
@@ -98,7 +103,7 @@ def ocr_trocr(crop_rgb: np.ndarray) -> str:
     processor, model = _trocr()
     pixels = processor(images=Image.fromarray(crop_rgb), return_tensors="pt").pixel_values.to(DEVICE)
     with torch.no_grad():
-        ids = model.generate(pixels, max_new_tokens=16)
+        ids = model.generate(pixels, max_new_tokens=24)  # trained on spaced characters: "Q K D 8 3 9 9"
     return clean(processor.batch_decode(ids, skip_special_tokens=True)[0])
 
 

@@ -68,9 +68,12 @@ def read_yolo_source(src: Path, dropped: Counter):
         return
     mapping = {i: map_class(n) for i, n in names.items()}
     for lbl in src.rglob("*.txt"):
-        if lbl.parent.name != "labels" or lbl.name == "classes.txt":
+        if "labels" not in (lbl.parent.name, lbl.parent.parent.name) or lbl.name == "classes.txt":
             continue
-        img = find_image(lbl.parent.parent / "images", lbl.stem)
+        # Roboflow layout: <split>/labels/x.txt + <split>/images/x.jpg
+        # Ultralytics layout: labels/<split>/x.txt + images/<split>/x.jpg
+        img = (find_image(lbl.parent.parent / "images", lbl.stem)
+               or find_image(lbl.parent.parent.parent / "images" / lbl.parent.name, lbl.stem))
         if img is None:
             continue
         boxes = []
@@ -151,6 +154,16 @@ class Deduper:
         return False
 
 
+def copy_image(src: Path, dst: Path, max_size: int):
+    """Copy as JPEG, downscaling very large photos (phone pictures are often 4000+ px wide)."""
+    img = cv2.imread(str(src))
+    h, w = img.shape[:2]
+    if max(h, w) > max_size:
+        f = max_size / max(h, w)
+        img = cv2.resize(img, (round(w * f), round(h * f)), interpolation=cv2.INTER_AREA)
+    cv2.imwrite(str(dst), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+
+
 def group_key(source: str, path: Path) -> str:
     """Roboflow augmentations share the part before '.rf.' -> keep them in one split."""
     return f"{source}/{path.name.split('.rf.')[0].rsplit('_', 1)[0] if '.rf.' in path.name else path.stem}"
@@ -163,6 +176,8 @@ def main():
     ap.add_argument("--split", default="0.7,0.1,0.2", help="train,val,test fractions")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--keep-empty", action="store_true", help="keep images with no car/plate boxes (negatives)")
+    ap.add_argument("--max-size", type=int, default=1600,
+                    help="downscale images whose longest side is larger (YOLO labels are relative, so they stay valid)")
     args = ap.parse_args()
 
     raw = Path(args.raw)
@@ -210,7 +225,7 @@ def main():
             (DET_DIR / split / "images").mkdir(parents=True, exist_ok=True)
             (DET_DIR / split / "labels").mkdir(parents=True, exist_ok=True)
             name = f"{src_name}__{img.stem}"
-            shutil.copy2(img, DET_DIR / split / "images" / (name + img.suffix.lower()))
+            copy_image(img, DET_DIR / split / "images" / (name + ".jpg"), args.max_size)
             (DET_DIR / split / "labels" / (name + ".txt")).write_text(
                 "".join(f"{c} {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}\n" for c, cx, cy, w, h in boxes))
             counts[split] += 1

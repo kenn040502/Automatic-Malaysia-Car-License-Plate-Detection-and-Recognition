@@ -1,14 +1,17 @@
 """Train the CRNN plate reader (CNN + BiLSTM + CTC) on the verified crops in data/ocr.
 
-    python training/train_crnn.py --epochs 80
+    python training/train_crnn.py            # ~200 epochs, ~45 min on an RTX 4060
 
 Output: weights/crnn_plate.pth (best validation plate accuracy).
+CTC models sit on a loss plateau (~2.6, 0 % plates) for a long time before they start reading; with the
+pretrained ResNet-18 backbone on ~700 plates that lasts ~65 epochs, so do not stop training early.
 Only crops with verified = 1 in data/ocr/labels.csv are used (see training/label_tool.py).
 Augmentation: small rotation/shear and crop jitter (imperfect detector boxes), blur, brightness/contrast,
 simulated night shots and JPEG-like noise.
 """
 import argparse
 import csv
+import math
 import random
 
 import cv2
@@ -16,6 +19,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
+
+cv2.setNumThreads(0)  # OpenCV threads inside DataLoader workers crash on Windows ("Unknown C++ exception")
 
 from common import OCR_DIR, WEIGHTS, levenshtein
 from alpr.enhance import darken
@@ -96,12 +101,12 @@ def run_epoch(model, loader, ctc, device, opt=None, sched=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--epochs", type=int, default=80)
+    ap.add_argument("--epochs", type=int, default=200)
     ap.add_argument("--batch", type=int, default=32)
-    ap.add_argument("--lr", type=float, default=1e-3, help="peak learning rate (one-cycle schedule)")
+    ap.add_argument("--lr", type=float, default=3e-4, help="constant, then cosine decay over the last 40%% of training")
     ap.add_argument("--min-steps", type=int, default=4000,
                     help="train at least this many batches (small datasets get more epochs)")
-    ap.add_argument("--patience", type=int, default=15, help="early stopping, only after the first 40%% of training")
+    ap.add_argument("--patience", type=int, default=30, help="early stopping, only after the first 50%% of training")
     args = ap.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -113,12 +118,14 @@ def main():
                           persistent_workers=True)
     val_dl = DataLoader(Crops(val, False), args.batch, collate_fn=collate)
 
-    model = CRNN().to(device)
+    model = CRNN(pretrained=True).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
-    # One-cycle LR over a fixed number of steps. (A plateau scheduler on plate accuracy kills the LR:
-    # accuracy stays 0 for many epochs while CTC is still learning, so it kept halving the LR.)
+    # Constant LR while CTC escapes its plateau, then cosine decay. (A plateau scheduler on plate accuracy
+    # kills the LR: accuracy stays 0 for many epochs while CTC is still learning.)
     epochs = max(args.epochs, -(-args.min_steps // len(train_dl)))
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=epochs * len(train_dl), pct_start=0.1)
+    total, hold = epochs * len(train_dl), int(0.6 * epochs * len(train_dl))
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt, lambda s: 1.0 if s < hold else 0.5 * (1 + math.cos(math.pi * (s - hold) / max(total - hold, 1))))
     ctc = nn.CTCLoss(blank=0, zero_infinity=True)
     print(f"{epochs} epochs x {len(train_dl)} batches")
 
@@ -132,7 +139,7 @@ def main():
         if (va, vc) > best:  # best plate accuracy, ties broken by character accuracy
             best, wait = (va, vc), 0
             torch.save(model.state_dict(), WEIGHTS / "crnn_plate.pth")
-        elif epoch >= 0.4 * epochs:
+        elif epoch >= 0.5 * epochs:
             wait += 1
             if wait >= args.patience:
                 print("early stopping")

@@ -1,11 +1,15 @@
 """Fine-tune TrOCR (Vision Transformer encoder + text decoder) on the verified crops in data/ocr.
 
-    python training/train_trocr.py --epochs 20
+    python training/train_trocr.py            # ~10 min on an RTX 4060
 
 Starts from microsoft/trocr-small-printed (fits an 8 GB GPU) and saves the best model by validation
 plate accuracy to weights/trocr_plate/ (save_pretrained format).
 The legacy ViT model underfit (25.8 % accuracy); starting from a printed-text checkpoint, using
 augmentation and evaluating on exact plate match addresses that.
+
+Targets are spelled with spaces ("Q K D 8 3 9 9") so every character is one token. Unspaced, the
+sentencepiece tokenizer splits plates into chunks ("Q","K","D","83","99") and the model learned to drop
+whole chunks. plate_rules.clean() strips the spaces at inference.
 """
 import argparse
 import csv
@@ -16,6 +20,7 @@ os.environ.setdefault("USE_TF", "0")  # PyTorch only: don't let transformers imp
 
 import cv2
 import torch
+import torch.nn.functional as F
 from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 
@@ -54,7 +59,8 @@ class Collate:
 
     def __call__(self, batch):
         pixels, texts = zip(*batch)
-        labels = self.tok(list(texts), padding=True, return_tensors="pt").input_ids
+        labels = self.tok([" ".join(t) for t in texts], padding=True, return_tensors="pt").input_ids
+        labels = labels[:, 1:]  # drop <s>: the decoder is primed with decoder_start_token_id instead
         labels[labels == self.tok.pad_token_id] = -100  # ignored by the loss
         return torch.stack(pixels), labels, list(texts)
 
@@ -62,9 +68,9 @@ class Collate:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="microsoft/trocr-small-printed")
-    ap.add_argument("--epochs", type=int, default=20)
+    ap.add_argument("--epochs", type=int, default=40)
     ap.add_argument("--batch", type=int, default=16)
-    ap.add_argument("--lr", type=float, default=3e-5)
+    ap.add_argument("--lr", type=float, default=5e-5)
     args = ap.parse_args()
 
     from transformers import TrOCRProcessor, VisionEncoderDecoderModel
@@ -73,9 +79,12 @@ def main():
     processor = TrOCRProcessor.from_pretrained(args.base)
     model = VisionEncoderDecoderModel.from_pretrained(args.base).to(device)
     tok = processor.tokenizer
-    model.config.decoder_start_token_id = model.config.decoder_start_token_id or tok.cls_token_id or tok.bos_token_id
-    model.config.pad_token_id = tok.pad_token_id
-    model.generation_config.max_new_tokens = 16
+    # One start token for training and generation (the base checkpoint has 0 in config, 2 in generation_config;
+    # a mismatch makes the decoder skip characters). </s> = 2 as in the original TrOCR.
+    start = tok.eos_token_id
+    model.config.decoder_start_token_id = model.generation_config.decoder_start_token_id = start
+    model.config.pad_token_id = model.generation_config.pad_token_id = tok.pad_token_id
+    model.generation_config.max_new_tokens = 24  # 10 characters + spaces
 
     train, val = load_rows("train"), load_rows("val")
     print(f"train {len(train)}  val {len(val)} verified crops")
@@ -94,8 +103,14 @@ def main():
         model.train()
         total = 0.0
         for pixels, labels, _ in train_dl:
+            labels = labels.to(device)
+            # Loss computed here, not via model(labels=...): recent transformers versions use ForCausalLMLoss,
+            # which shifts the labels a second time, so the model learns to predict the character after next.
+            dec_in = torch.cat([torch.full_like(labels[:, :1], start), labels[:, :-1]], 1)
+            dec_in[dec_in == -100] = tok.pad_token_id
             with torch.autocast(device.type, enabled=device.type == "cuda"):
-                loss = model(pixel_values=pixels.to(device), labels=labels.to(device)).loss
+                logits = model(pixel_values=pixels.to(device), decoder_input_ids=dec_in).logits
+            loss = F.cross_entropy(logits.float().reshape(-1, logits.size(-1)), labels.reshape(-1), ignore_index=-100)
             opt.zero_grad()
             scaler.scale(loss).backward()
             scaler.step(opt)
