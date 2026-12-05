@@ -26,7 +26,8 @@ model status and test-set results. Unlike the Gradio app there is no continuous 
    - Advanced settings → Python **3.11**
    - If the weights repo is not `Ken2124/malaysia-alpr-weights`, add the secret `WEIGHTS_REPO = "<user>/<repo>"`.
 
-Streamlit Cloud reads `requirements.txt` and `packages.txt` (Tesseract, libGL) from this folder.
+Streamlit Cloud reads `requirements.txt` from this folder but `packages.txt` (Tesseract, and libGL + GLib
+for OpenCV, which `ultralytics` installs with GUI support) only from the repository root.
 The first build takes ~5–10 minutes; the first use of each model downloads its weights (TrOCR ~240 MB).
 
 **Limits:** the free tier has ~2.7 GB RAM and shared CPU. Measured on CPU: all models loaded use ~1.45 GB;
