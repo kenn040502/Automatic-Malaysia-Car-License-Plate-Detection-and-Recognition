@@ -50,8 +50,15 @@ def metrics():
     return weights.load_metrics()
 
 
-def missing_reason(key):
-    return "Tesseract is not installed on this server" if key == "tesseract" else f"weights `{weights.FILES[key]}` not found"
+ABOUT = {  # one line per model, shown in the sidebar help and the Models tab
+    "YOLOv8": "Trained on Malaysian car photos. Best detector: finds 96 % of plates.",
+    "SSD (VGG-16)": "Trained on Malaysian car photos. Fewer false alarms, but misses small or distant plates.",
+    "Pretrained YOLOv9 (generic)": "Public plate detector, not trained on this project's data (baseline).",
+    "CRNN": "CNN + BiLSTM trained on Malaysian plates. Fastest reader.",
+    "TrOCR (ViT)": "Vision Transformer fine-tuned on Malaysian plates. Most accurate reader.",
+    "Tesseract": "Classic open-source OCR engine (baseline).",
+    "Pretrained plate OCR (generic)": "Public plate reader, not trained on this project's data (baseline).",
+}
 
 
 def plate_table(plates):
@@ -98,17 +105,23 @@ def show_result(res):
 avail = availability()
 
 
-def model_choice(label, registry, skip=()):
-    names = list(registry)
-    default = next((i for i, n in enumerate(names) if registry[n][0] not in skip and avail[registry[n][0]]), 0)
-    fmt = lambda n: n if avail[registry[n][0]] else f"{n} (unavailable)"  # noqa: E731
-    return st.selectbox(label, names, index=default, format_func=fmt)
+def model_choice(label, registry, prefer=()):
+    """Only models that can run here are offered; missing ones are reported in the server log, not to visitors."""
+    names = [n for n in registry if avail[registry[n][0]]]
+    for n in registry:
+        if not avail[registry[n][0]]:
+            why = ("tesseract-ocr is not installed" if registry[n][0] == "tesseract" else
+                   f"weights not found locally or in WEIGHTS_REPO={weights.WEIGHTS_REPO!r}")
+            print(f"[alpr] hidden model {n!r}: {why}")
+    default = next((names.index(n) for n in prefer if n in names), 0)
+    return st.selectbox(label, names, index=default,
+                        help="  \n".join(f"**{n}**: {ABOUT.get(n, '')}" for n in names))
 
 
 with st.sidebar:
     st.header("⚙️ Models & settings")
-    detector = model_choice("Object detection model", DETECTORS)
-    ocr = model_choice("OCR model", OCR_ENGINES, skip={"tesseract"})
+    detector = model_choice("Object detection model", DETECTORS, prefer=("YOLOv8",))
+    ocr = model_choice("OCR model", OCR_ENGINES, prefer=("TrOCR (ViT)", "CRNN", "Pretrained plate OCR (generic)"))
     conf = st.slider("Detection confidence threshold", 0.05, 0.95, 0.35, 0.05)
     light = st.radio("🌙 Low-light enhancement", list(enhance.MODES), horizontal=True,
                      help="Auto = only when the frame is dark")
@@ -117,14 +130,9 @@ with st.sidebar:
     st.markdown("**Box colours**  \n🟨 valid plate · 🟪 special series · 🟥 invalid format · 🟦 vehicle")
     st.caption("Best accuracy: YOLOv8 + TrOCR. Fastest: YOLOv8 + CRNN.")
 
-problems = [f"**{n}**: {missing_reason(k)}" for n, (k, _) in ((detector, DETECTORS[detector]), (ocr, OCR_ENGINES[ocr]))
-            if not avail[k]]
-
 st.title("🚗 Malaysian License Plate Detection & Recognition")
 st.write("Detect cars and number plates in images, videos or camera photos, read the plate, and check it "
          "against Malaysian (JPJ) plate format rules.")
-if problems:
-    st.error("Selected model unavailable — pick another in the sidebar.  \n" + "  \n".join(problems))
 
 tab_img, tab_vid, tab_cam, tab_chk, tab_models = st.tabs(
     ["🖼️ Image", "🎞️ Video", "📷 Camera", "✅ Plate checker", "📊 Models"])
@@ -132,7 +140,7 @@ tab_img, tab_vid, tab_cam, tab_chk, tab_models = st.tabs(
 # ------------------------------------------------------------------ image
 with tab_img:
     up = st.file_uploader("Upload a photo", type=["jpg", "jpeg", "png", "bmp", "webp"])
-    if up and not problems:
+    if up:
         img = decode_upload(up)
         if img is None:
             st.error("Could not read this image.")
@@ -145,7 +153,7 @@ with tab_vid:
     c1, c2 = st.columns(2)
     step = c1.slider("Analyse every Nth frame (higher = faster)", 1, 10, 3)
     seconds = c2.slider("Process the first N seconds", 1, MAX_VIDEO_SECONDS, min(10, MAX_VIDEO_SECONDS))
-    if vid and not problems and st.button("▶ Process video", type="primary"):
+    if vid and st.button("▶ Process video", type="primary"):
         st.caption("Frames appear as they are processed. Changing any setting stops processing.")
         tmp = Path(tempfile.mkdtemp())
         src, out = tmp / ("input" + Path(vid.name).suffix), tmp / "annotated.mp4"
@@ -177,7 +185,7 @@ with tab_vid:
 with tab_cam:
     st.write("Take a photo with your laptop webcam or phone camera. Each photo is analysed on the server.")
     shot = st.camera_input("Camera")
-    if shot and not problems:
+    if shot:
         show_result(analyse(decode_upload(shot)))
 
 # ------------------------------------------------------------------ plate checker
@@ -196,11 +204,10 @@ with tab_chk:
 
 # ------------------------------------------------------------------ models
 with tab_models:
-    st.subheader("Available models")
-    rows = [[n, "✅ ready" if avail[k] else f"❌ {missing_reason(k)}",
-             "public model, not trained by us" if k == "pretrained" else ""]
-            for n, (k, _) in list(DETECTORS.items()) + list(OCR_ENGINES.items())]
-    st.dataframe(pd.DataFrame(rows, columns=["Model", "Status", "Note"]), hide_index=True, width="stretch")
+    st.subheader("Models in this app")
+    rows = [[kind, n, ABOUT.get(n, "")] for kind, reg in (("Detection", DETECTORS), ("OCR", OCR_ENGINES))
+            for n, (k, _) in reg.items() if avail[k]]
+    st.dataframe(pd.DataFrame(rows, columns=["Type", "Model", "About"]), hide_index=True, width="stretch")
     m = metrics()
     if m:
         st.subheader("Test-set results")
