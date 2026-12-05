@@ -1,0 +1,20 @@
+# Hugging Face Space (CPU). The Space root holds app.py, alpr/ and this file.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchvision
+ultralytics>=8.1
+opencv-python-headless
+numpy
+pillow
+pyyaml
+gradio>=4.44,<6
+imageio
+imageio-ffmpeg
+transformers>=4.38,<5
+sentencepiece
+protobuf>=5
+pytesseract
+onnxruntime
+fast-plate-ocr>=1.1
+open-image-models>=0.6
+huggingface_hub

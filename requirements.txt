@@ -1,0 +1,19 @@
+# Core (inference + web app). Training extras: requirements-train.txt
+torch>=2.1
+torchvision>=0.16
+ultralytics>=8.1
+opencv-python-headless
+numpy
+pillow
+pyyaml
+gradio>=4.44,<6
+imageio
+imageio-ffmpeg
+transformers>=4.38,<5
+sentencepiece
+protobuf>=5
+pytesseract
+onnxruntime
+fast-plate-ocr>=1.1
+open-image-models>=0.6
+huggingface_hub

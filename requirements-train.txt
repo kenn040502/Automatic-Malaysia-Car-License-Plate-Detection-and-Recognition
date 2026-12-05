@@ -1,0 +1,4 @@
+-r requirements.txt
+tqdm
+pandas
+pytest<9  # pytest 9.2.0 crashes on Python 3.10 (NodeId._str_cache)
