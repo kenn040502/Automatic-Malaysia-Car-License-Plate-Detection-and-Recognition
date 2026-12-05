@@ -87,7 +87,11 @@ python -c "from huggingface_hub import login; login()"
 python training/upload_weights.py        # -> https://huggingface.co/<you>/malaysia-alpr-weights
 ```
 
-Then set `WEIGHTS_REPO=<you>/malaysia-alpr-weights` in the Space settings.
+The app downloads from `Ken2124/malaysia-alpr-weights` by default; for another repo set the environment
+variable (or Streamlit secret) `WEIGHTS_REPO=<you>/malaysia-alpr-weights`.
+
+Without the command line: create the model repo on huggingface.co and upload the *contents* of `weights/`
+(files at the repo root, `trocr_plate/` as a folder).
 
 ## Tests
 

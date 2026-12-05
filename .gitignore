@@ -3,20 +3,17 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+.pytest_cache/
 
 # Data, weights and training runs stay out of git (weights go to Hugging Face)
 data/
 weights/*
 !weights/README.md
-!weights/.gitignore
 runs/
 *.pt
 *.pth
 
 # Tools
 .gradio/
-flagged/
+.streamlit/secrets.toml
 .ipynb_checkpoints/
-
-# Upload folder built by webapp/build_space.py
-dist/

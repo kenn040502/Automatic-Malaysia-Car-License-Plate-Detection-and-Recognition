@@ -1,7 +1,7 @@
 """Malaysian car license plate detection & recognition — web interface (Streamlit).
 
 Run locally:   streamlit run streamlit_app/streamlit_app.py
-Hosted on:     Streamlit Community Cloud (see streamlit_app/README.md)
+Hosted on:     Streamlit Community Cloud (see the Deploy section of the main README)
 
 Trained weights come from ../weights/ when present, otherwise from the Hugging Face model repo in
 WEIGHTS_REPO (Streamlit secret or environment variable; default below).

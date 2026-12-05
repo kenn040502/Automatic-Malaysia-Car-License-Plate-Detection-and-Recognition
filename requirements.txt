@@ -1,4 +1,7 @@
-# Core (inference + web app). Training extras: requirements-train.txt
+# App + inference. Also used by Streamlit Community Cloud. Training extras: requirements-train.txt
+# CPU wheels by default (small download). For a GPU, install the CUDA build of torch first
+# (https://pytorch.org/get-started/locally/); pip keeps an already installed torch.
+--extra-index-url https://download.pytorch.org/whl/cpu
 torch>=2.1
 torchvision>=0.16
 ultralytics>=8.1
@@ -6,7 +9,8 @@ opencv-python-headless
 numpy
 pillow
 pyyaml
-gradio>=4.44,<6
+pandas
+streamlit>=1.50
 imageio
 imageio-ffmpeg
 transformers>=4.38,<5

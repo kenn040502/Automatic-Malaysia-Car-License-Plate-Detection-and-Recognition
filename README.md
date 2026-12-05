@@ -3,9 +3,9 @@
 ![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)
 ![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?style=flat&logo=pytorch&logoColor=white)
 ![YOLOv8](https://img.shields.io/badge/YOLOv8-Ultralytics-00FFFF)
-![Gradio](https://img.shields.io/badge/Web_app-Gradio-orange)
+![Streamlit](https://img.shields.io/badge/Web_app-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
 
-Detects cars and number plates in **images, videos and a live camera**, reads the plate, and checks it
+Detects cars and number plates in **images, videos and camera photos**, reads the plate, and checks it
 against Malaysian (JPJ) plate format rules, with optional **low-light enhancement** for night scenes.
 Two detectors (YOLOv8, SSD300-VGG16) and three OCR approaches (CRNN, TrOCR/ViT, Tesseract) can be
 compared side by side in a web app.
@@ -41,8 +41,8 @@ rebuilt in 2026 with a clean codebase, retraining pipeline and hosted web app.
 ## Features
 
 - **Model choice:** any detector × any OCR engine, switchable in the app.
-- **Image, video and live camera:** video frames stream to the page as they are processed; the camera
-  tab works with a laptop webcam or a phone browser.
+- **Image, video and camera:** video frames appear as they are processed, with a downloadable annotated
+  video; the camera tab takes photos from a laptop webcam or a phone browser.
 - **Illegal plate detection (Extension 1):** checks prefix / state code, number range (1–9999, no leading
   zero), letters not issued (I, O; Z reserved for the military) and special series; explains every failure.
   Also used to correct OCR mistakes.
@@ -61,24 +61,44 @@ alpr/                 core package used by the app and the training scripts
   enhance.py          low-light enhancement + night-shot augmentation
   pipeline.py         enhance → detect → OCR → validate → draw; video iterator
   weights.py          finds weights locally or on the Hugging Face Hub
-webapp/               Gradio web app (Hugging Face Space)
+streamlit_app/        Streamlit web app (hosted on Streamlit Community Cloud)
 training/             data preparation, labelling tool, training, evaluation  → see training/README.md
-tests/                unit tests
-weights/              trained weights (not in git)
-data/                 datasets (not in git)
+tests/                unit tests for the plate rules (run by GitHub Actions)
 legacy/               the original 2025 code, kept for reference
+requirements.txt      app dependencies (also used by Streamlit Cloud)
+requirements-train.txt  extra dependencies for training
+packages.txt          system packages for Streamlit Cloud (Tesseract, OpenCV libraries)
+
+not in git:
+data/                 datasets (data/raw → prepare_data.py → data/detection, data/ocr)
+weights/              trained weights, published to huggingface.co/Ken2124/malaysia-alpr-weights
+runs/                 training logs and YOLO training plots
 ```
 
 ## Quick start
 
 ```bash
 pip install -r requirements.txt
-python webapp/app.py            # http://127.0.0.1:7860
+streamlit run streamlit_app/streamlit_app.py      # http://localhost:8501
 ```
 
-Without trained weights the app still runs, using public pretrained models (marked "generic").
-To train our own models see **[training/README.md](training/README.md)**; to host the app see
-**[webapp/README.md](webapp/README.md)**.
+Trained weights are read from `weights/`, or downloaded from the Hugging Face model repo
+`Ken2124/malaysia-alpr-weights` (override with the `WEIGHTS_REPO` environment variable). Models whose weights
+are missing show as unavailable; the public "generic" models always work.
+To train the models yourself see **[training/README.md](training/README.md)**.
+
+## Deploy (Streamlit Community Cloud, free)
+
+1. Publish the weights (GitHub cannot hold the 250 MB TrOCR file):
+   `python training/upload_weights.py` after `huggingface_hub` login with a write token, or upload the
+   contents of `weights/` to a Hugging Face model repo through the website.
+2. On https://share.streamlit.io: **Create app** → this repo, branch `main`,
+   main file `streamlit_app/streamlit_app.py`, Python 3.11 (Advanced settings).
+3. If the weights repo is not `Ken2124/malaysia-alpr-weights`, add the secret `WEIGHTS_REPO = "<user>/<repo>"`.
+
+Streamlit Cloud installs `requirements.txt` and `packages.txt` from the repo root. Measured on CPU: all models
+loaded use ~1.45 GB RAM (free tier ~2.7 GB); YOLOv8 + CRNN takes ~0.1 s per photo, YOLOv8 + TrOCR ~0.5 s.
+After uploading new weights, reboot the app (**Manage app → ⋮ → Reboot**) so it finds them.
 
 ## Results
 

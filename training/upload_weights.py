@@ -3,7 +3,7 @@
     python -c "from huggingface_hub import login; login()"   # once, with a WRITE token
     python training/upload_weights.py [--repo your-user/malaysia-alpr-weights] [--private]
 
-Then set the Space variable WEIGHTS_REPO to the printed repo id.
+The Streamlit app reads WEIGHTS_REPO (default Ken2124/malaysia-alpr-weights).
 """
 import argparse
 
@@ -27,7 +27,7 @@ def main():
         raise SystemExit(f"Nothing to upload in {WEIGHTS}")
     api.upload_folder(repo_id=repo, folder_path=str(WEIGHTS), allow_patterns=[p for n in names for p in (n, f"{n}/*")],
                       commit_message="Upload trained ALPR weights")
-    print(f"Uploaded {names} -> https://huggingface.co/{repo}\nSet the Space variable WEIGHTS_REPO={repo}")
+    print(f"Uploaded {names} -> https://huggingface.co/{repo}\nThe app finds it via WEIGHTS_REPO={repo} (default: Ken2124/malaysia-alpr-weights)")
 
 
 if __name__ == "__main__":
